@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [[ $(uname -s) == Darwin ]] || { echo 'Requires macOS'; exit 1; }
-backup="$HOME/SAM-Widget-Backups/v30-$(date +%Y%m%d-%H%M%S)-$$"
+backup="$HOME/SAM-Widget-Backups/v32-$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$backup"
 app="$HOME/Applications/Widget.app"
 legacy="$HOME/Applications/SAM Widget Studio V2.app"
