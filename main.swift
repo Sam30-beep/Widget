@@ -418,7 +418,7 @@ final class WidgetView: NSView {
         if w.kind == "music" {
             let source = musicHasTrack ? musicText : heldMusicTitle
             let lines = source.components(separatedBy:"\n").filter { !$0.isEmpty }
-            let idleLabel = "Apple Music"
+            let idleLabel = "Now Playing"
             if musicDuration <= 0 && !musicHasTrack && !lines.isEmpty && content.height >= 48 && content.width >= 100 {
                 if let image = artwork, content.width >= 150 {
                     let side = min(54,content.height-20)
@@ -941,6 +941,7 @@ final class Studio: NSObject, NSApplicationDelegate {
     var remoteBusy = false
     var remoteRate = 1.0
     var remoteError = "Not sampled"
+    var remoteSourceName = "System media"
     var musicPosition = 0.0
     // SAM V2.6.1 live playback clock
     var musicSample = ProcessInfo.processInfo.systemUptime
@@ -970,7 +971,7 @@ final class Studio: NSObject, NSApplicationDelegate {
         rememberMusicDisplay(force:true)
         awaitingPlaybackSample = false; stoppedSamples = 0
         commandGeneration += 1; commandPending = false; musicAppOpen = open; musicHasTrack = false; musicPlaying = false
-        musicText = open ? "Nothing playing" : "Open Apple Music"
+        musicText = open ? "Nothing playing" : "No active media session"
         musicProgress = 0; musicPosition = 0; musicDuration = 0
         // Keep the last track-matched artwork and snapshot while Music is closed.
         lastTrack = ""; artworkIdentity = []; artworkRetryAfter = .distantPast; acceptLyricsTrack(nil)
@@ -1020,7 +1021,7 @@ final class Studio: NSObject, NSApplicationDelegate {
     var desktopMenuItem: NSMenuItem!
     var editLockMenuItem: NSMenuItem!
     var loginItem: NSMenuItem!
-    var musicText = "Apple Music not running"
+    var musicText = "No active media session"
     var musicProgress = 0.0
     var artwork: NSImage?
     var lastTrack = ""
@@ -1444,9 +1445,9 @@ final class Studio: NSObject, NSApplicationDelegate {
     @objc func showHealth() {
         let state = SMAppService.mainApp.status == .enabled ? "Enabled" : SMAppService.mainApp.status == .requiresApproval ? "Needs approval" : "Not enabled"
         let last = lastMusicSuccess.map { DateFormatter.localizedString(from:$0,dateStyle:.none,timeStyle:.medium) } ?? "No successful sample this session"
-        let music = remoteActive ? (musicPlaying ? "AirPlay / system Now Playing — Playing" : "AirPlay / system Now Playing — Paused") : (musicRunning() ? (musicHasTrack ? (musicPlaying ? "Playing" : "Paused / inactive") : "Open, no current sample") : "Closed — cached lyric retained")
+        let music = remoteActive ? (musicPlaying ? "\(remoteSourceName) — Playing" : "\(remoteSourceName) — Paused") : (musicRunning() ? (musicHasTrack ? (musicPlaying ? "Playing" : "Paused / inactive") : "Open, no current sample") : "Closed — cached lyric retained")
         let skin = [false,true].map { skinStore.status($0) }.joined(separator:"\n")
-        let details = ["Version: 3.2.0 (Development) • PID \(ProcessInfo.processInfo.processIdentifier)", "Desktop: \(desktop.count) windows; \(hidden ? "hidden" : "enabled")", "Lock: \(enabled ? "enabled" : "disabled") — \(lockStatus)", "Music: \(music)", "AirPlay: \(remoteError)", "Last successful sample: \(last)", "Last query: \(lastMusicError)", "Lyrics: \(appleLyricsStatus)", "Launch at login: \(state)", skin, "Native permissions are managed in System Settings.", "Lock-window requests do not prove visual rendering."].joined(separator:"\n")
+        let details = ["Version: 4.0.0 (Alpha 1) • PID \(ProcessInfo.processInfo.processIdentifier)", "Desktop: \(desktop.count) windows; \(hidden ? "hidden" : "enabled")", "Lock: \(enabled ? "enabled" : "disabled") — \(lockStatus)", "Music: \(music)", "System media: \(remoteError)", "Last successful sample: \(last)", "Last query: \(lastMusicError)", "Lyrics: \(appleLyricsStatus)", "Launch at login: \(state)", skin, "Native permissions are managed in System Settings.", "Lock-window requests do not prove visual rendering."].joined(separator:"\n")
         alert("Widget — System Health",details)
     }
     @objc func refreshEngine() {
@@ -1578,13 +1579,13 @@ final class Studio: NSObject, NSApplicationDelegate {
                       eventGeneration == self.musicEventGeneration, !self.commandPending else { return }
                 switch result {
                 case .sample(let sample):
-                    self.remoteError = "Control Centre music session"
+                    self.remoteError = sample.sourceName + " — system Now Playing"
                     if !sample.playing && self.musicRunning() {
                         // A paused receiver can remain in Now Playing after AirPlay disconnects.
                         self.refreshLocalMusic(urgent:urgent, pausedRemote:sample, remoteSampledAt:sampledAt)
                     } else { self.applyRemote(sample, sampledAt:sampledAt, wantsLyrics:wantsLyrics) }
                 case .other:
-                    self.remoteError = "No Control Centre music session"
+                    self.remoteError = "No compatible non-Music session"
                     if self.remoteActive {
                         self.remoteActive = false; self.awaitingPlaybackSample = true
                         self.musicRetryAfter = .distantPast
@@ -1596,7 +1597,7 @@ final class Studio: NSObject, NSApplicationDelegate {
                     if self.remoteActive {
                         self.musicPosition = self.playbackNow(); self.musicSample = ProcessInfo.processInfo.systemUptime; self.awaitingPlaybackSample = true
                         self.lastMusicError = self.remoteError
-                        if self.lockEvent { self.reportLockMusic("AirPlay sample unavailable; holding last position") }
+                        if self.lockEvent { self.reportLockMusic("System media sample unavailable; holding last position") }
                     } else { self.refreshLocalMusic(urgent:urgent) }
                 }
             }
@@ -1604,7 +1605,7 @@ final class Studio: NSObject, NSApplicationDelegate {
     }
     func applyRemote(_ sample:RemoteMusicSample,sampledAt:Double,wantsLyrics:Bool) {
         if !remoteActive { DiagnosticLogger.shared.info("Playback source switched to system Now Playing") }
-        remoteActive = true; remoteRate = sample.rate
+        remoteActive = true; remoteRate = sample.rate; remoteSourceName = sample.sourceName
         let changed = lastTrack != sample.identity
         let title = sample.title + "\n" + sample.artist
         if heldMusicTitle != title { heldMusicTitle = title; UserDefaults.standard.set(title,forKey:"heldMusicTitle") }
@@ -1732,7 +1733,7 @@ final class Studio: NSObject, NSApplicationDelegate {
                 if pausedRemote != nil && !PlaybackSourcePolicy.preferLocal(remotePlaying:false,localPlaying:track.state == .playing,localHasTrack:true,previousRemote:self.remoteActive,previousHasTrack:self.musicHasTrack) { _ = useRemoteFallback(); return }
                 if self.remoteActive { DiagnosticLogger.shared.info("Playback source switched to Mac Music") }
                 self.remoteActive = false; self.remoteRate = 1
-                if pausedRemote != nil { self.remoteError = "Paused receiver ignored — Mac Music selected" }
+                if pausedRemote != nil { self.remoteError = "Paused system session ignored — Mac Music selected" }
                 self.stoppedSamples = 0; self.awaitingPlaybackSample = false
                 let title = parts.prefix(2).joined(separator:"\n")
                 let identity = [parts[0],parts[1],parts[5],parts[6]]
@@ -1835,13 +1836,17 @@ final class Studio: NSObject, NSApplicationDelegate {
                     if self.lyricDocuments.count >= 12, let oldest = self.lyricDocuments.keys.first { self.lyricDocuments.removeValue(forKey:oldest) }
                     self.lyricDocuments[key] = document
                 }
-                self.appleLyricsStatus = document.lines.isEmpty ? (self.remoteActive ? "No cached lyrics for this AirPlay track" : "Open Lyrics in Apple Music to load this song") : "Apple Music lyrics"
+                self.appleLyricsStatus = document.lines.isEmpty ? (self.remoteActive ? "No matching local lyrics for this media track" : "Open Lyrics in Apple Music to load this song") : "Apple Music lyrics"
                 self.redrawPlayback()
             }
         }
     }
     func command(_ action:String) {
         guard !sleeping,!lockEvent,sessionLocked() != true,!commandPending else { return }
+        // A vanished third-party session may leave its title/artwork on screen.
+        // Never redirect a click on that cached display to Apple Music.
+        let heldExternal = !musicHasTrack && heldMusicKey.hasPrefix("remote|")
+        guard !heldExternal else { refreshMusic(urgent:true); return }
         guard RemoteMusicCLI.path != nil else { if !remoteActive { commandLocal(action) }; return }
         let pauseIntent = musicHasTrack && musicPlaying
         let expectedRemote = remoteActive
@@ -1872,11 +1877,15 @@ final class Studio: NSObject, NSApplicationDelegate {
                     }
                     self.lastTransportAt = ProcessInfo.processInfo.systemUptime
                     self.musicCommandQueue.async { [weak self] in
-                        let sent = RemoteMusicCLI.run(args) != nil
+                        var sent = false
+                        if case .sample(let latest) = RemoteMusicCLI.read(), latest.identity == expectedKey,
+                           let verified = RemoteMusicCLI.arguments(action:action,sample:latest,pauseIntent:pauseIntent), verified == args {
+                            sent = RemoteMusicCLI.run(verified) != nil
+                        }
                         DispatchQueue.main.async {
                             guard let self = self, self.commandGeneration == generation else { return }
                             self.commandPending = false
-                            if !sent { self.lastMusicError = "AirPlay command failed" }
+                            if !sent { self.lastMusicError = "System media command failed" }
                             self.refreshMusic(urgent:true)
                         }
                     }

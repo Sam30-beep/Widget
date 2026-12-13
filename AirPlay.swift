@@ -1,6 +1,8 @@
 import Foundation
 
 struct RemoteMusicSample {
+    let sourceID: String
+    let sourceName: String
     let title: String
     let artist: String
     let album: String
@@ -13,13 +15,17 @@ struct RemoteMusicSample {
     let artwork: Data?
 
     init?(_ object: [String:Any]) {
-        // Only the Control Centre music receiver observed in the compatibility test.
-        guard object["bundleIdentifier"] as? String == "com.apple.controlcenter",
-              object["mediaType"] as? String == "MRMediaRemoteMediaTypeMusic",
-              let title = object["title"] as? String, !title.isEmpty,
+        // Music.app retains its native AppleScript backend. Other applications
+        // can expose their current timed media through the system session.
+        guard Self.isEligible(object),
+              let source = object["bundleIdentifier"] as? String,
+              let title = object["title"] as? String, !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
               let playing = object["playing"] as? Bool,
               let duration = (object["duration"] as? NSNumber)?.doubleValue,
               duration.isFinite, duration > 0, duration < 864000 else { return nil }
+        let parent = object["parentApplicationBundleIdentifier"] as? String ?? ""
+        sourceID = source
+        sourceName = Self.name(for: parent.isEmpty ? source : parent, source:source)
         self.title = title; self.artist = object["artist"] as? String ?? ""
         self.album = object["album"] as? String ?? ""
         self.duration = duration; self.playing = playing
@@ -28,7 +34,10 @@ struct RemoteMusicSample {
         let elapsed = (object["elapsedTimeNow"] as? NSNumber)?.doubleValue ?? (object["elapsedTime"] as? NSNumber)?.doubleValue ?? 0
         position = elapsed.isFinite ? max(0,min(duration,elapsed)) : 0
         let identifier = object["contentItemIdentifier"] as? String ?? ""
-        identity = ["remote",identifier,title,artist,album,String(duration)].joined(separator:"|")
+        // Include source and process identity so identical tracks in two apps
+        // cannot share command or artwork validation keys.
+        let process = (object["processIdentifier"] as? NSNumber)?.stringValue ?? ""
+        identity = ["remote",source,parent,process,identifier,title,artist,album,String(duration)].joined(separator:"|")
         commands = Set((object["supportedCommands"] as? [[String:Any]] ?? []).compactMap { entry in
             guard entry["enabled"] as? Bool == true else { return nil }
             return (entry["id"] as? NSNumber)?.intValue
@@ -36,6 +45,28 @@ struct RemoteMusicSample {
         if let encoded = object["artworkData"] as? String, encoded.utf8.count < 16_000_000 {
             artwork = Data(base64Encoded:encoded)
         } else { artwork = nil }
+    }
+    static func isEligible(_ object:[String:Any]) -> Bool {
+        guard let source = object["bundleIdentifier"] as? String,
+              !source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return false }
+        let parent = object["parentApplicationBundleIdentifier"] as? String ?? ""
+        if source == "com.apple.controlcenter" {
+            return object["mediaType"] as? String == "MRMediaRemoteMediaTypeMusic"
+        }
+        return source != "com.apple.Music" && parent != "com.apple.Music"
+    }
+    static func name(for id:String, source:String) -> String {
+        if source == "com.apple.controlcenter" { return "AirPlay" }
+        switch id.lowercased() {
+        case "com.spotify.client": return "Spotify"
+        case "com.apple.safari": return "Safari"
+        case "com.google.chrome": return "Chrome"
+        case "org.mozilla.firefox": return "Firefox"
+        case "com.microsoft.edgemac": return "Edge"
+        case "com.brave.browser": return "Brave"
+        case "org.videolan.vlc": return "VLC"
+        default: return id
+        }
     }
 }
 
@@ -59,7 +90,8 @@ enum RemoteMusicCLI {
         guard let bytes = run(args), let object = try? JSONSerialization.jsonObject(with:bytes,options:[.fragmentsAllowed]) else { return .failure }
         if object is NSNull { return .other }
         guard let dictionary = object as? [String:Any] else { return .failure }
-        if dictionary["bundleIdentifier"] as? String == "com.apple.controlcenter", dictionary["mediaType"] as? String == "MRMediaRemoteMediaTypeMusic" {
+        if RemoteMusicSample.isEligible(dictionary) {
+            // An incomplete sample cannot safely be used to route commands.
             guard let sample = RemoteMusicSample(dictionary) else { return .failure }
             return .sample(sample)
         }
