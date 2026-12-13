@@ -1,0 +1,26 @@
+name: Widget macOS RC
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/**', 'alpha/**', develop]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Portable Swift regression tests
+        run: bash tests/run-portable.sh
+      - name: Compile and package (no install)
+        run: WIDGET_PACKAGE_DIR="$PWD/dist" WIDGET_ARCH='${{ matrix.arch }}' bash install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Widget-macos-${{ matrix.arch }}
+          path: dist/Widget-macos-${{ matrix.arch }}.zip
+          if-no-files-found: error

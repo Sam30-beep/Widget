@@ -11,3 +11,21 @@ DerivedData/
 .env.*
 
 before-*/
+
+# Widget 4 generated/private data
+/dist/
+**/bin/
+**/obj/
+**/publish/
+*.lrc
+!sample.lrc
+*.ttml
+!docs/examples/synthetic.ttml
+!docs/examples/synthetic.lrc
+Lyrics/
+Caches/
+*.db
+*.sqlite*
+*.pem
+*.p12
+*.key

@@ -25,3 +25,10 @@ Status at handoff: source package checked for archive integrity, XML, YAML and i
 | macOS regression | Confirm branch diff touches no existing Mac files; do not reinstall macOS for this Windows-only change. |
 
 Do not report unsupported players as passing. Record Windows version, architecture, app/browser version and the exact failed action. For diagnostics, use tray > System Health and Windows Now Playing. Keep screenshots free of personal data.
+
+## RC2 manual gates
+
+- Install a trusted ShairportQt build separately, enable SMTC, password-protect receiver, connect iPhone on private LAN. Verify audio, metadata, artwork, controls, and timeline where exposed.
+- Disconnect and play Spotify; verify no stale receiver controls and correct source switching.
+- Import synthetic enhanced LRC and TTML fixtures, check word boundaries, silence gaps, seeking, pause, restart, malformed-file rejection and ordinary LRC fallback.
+- Confirm no online lyrics traffic when disabled. Test both x64 and ARM64 where available.

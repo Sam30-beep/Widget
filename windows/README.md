@@ -49,3 +49,7 @@ Full theme/font/alignment editor, additional widgets, snapping, multi-monitor pl
 - https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager
 - https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssession
 - https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/desktop-to-uwp-enhance
+
+## RC2: AirPlay and word lyrics
+
+See the root README for optional ShairportQt setup and enhanced LRC / absolute-clock TTML imports. AirPlay is companion-based, not built into Widget. Native Windows testing remains pending.

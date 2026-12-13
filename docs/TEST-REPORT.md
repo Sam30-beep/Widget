@@ -1,0 +1,5 @@
+# Test report — 4.0.0-rc.2
+
+This update was prepared from the actual supplied RC1 ZIP, not from a live GitHub checkout. Linux environment has Swift, Git, Python and Bash but no Windows .NET SDK or AppKit. The RC1 portable Swift suite executed successfully: 25/25. Shell scripts checked with `bash -n`; Windows project and XAML XML, YAML, and synthetic TTML XML validated. The Windows test project now contains 37 assertions (22 retained + 15 new), not executed here. CI must compile/run them; no Windows binary or live iPhone receiver session was tested. Native Mac build/runtime, Windows UI, real receiver metadata/control/seek and signing remain pending. The source adds companion-based ShairportQt detection/setup and exact imported word timings, not native AirPlay protocol or automatic word timing for every track. RC2 is a prerelease candidate only.
+
+Guarded import tests executed: RC1 -> RC2 manifest integrity, idempotent clean import, and rejection of conflicting committed source: 3/3 passed. Earlier Alpha 1/2 baseline hashes are accepted by the importer but that route was not retested for RC2.

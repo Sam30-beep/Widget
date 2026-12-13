@@ -7,5 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Widget.Windows/MediaMath.cs" Link="MediaMath.cs" />
+  <Compile Include="../Widget.Windows/UniversalLyrics.cs" Link="UniversalLyrics.cs" />
+    <Compile Include="../Widget.Windows/WordLyrics.cs" Link="WordLyrics.cs" />
+    <Compile Include="../Widget.Windows/ReceiverIntegration.cs" Link="ReceiverIntegration.cs" />
   </ItemGroup>
 </Project>

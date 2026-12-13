@@ -1,10 +1,9 @@
-name: Widget Windows Alpha 2
+name: Widget Windows RC
 on:
   workflow_dispatch:
   push:
-    paths: ['windows/**', '.github/workflows/windows.yml']
+    branches: ['release/**', 'alpha/**', develop]
   pull_request:
-    paths: ['windows/**', '.github/workflows/windows.yml']
 permissions:
   contents: read
 jobs:
@@ -19,13 +18,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Timeline unit checks
+      - name: Timeline and lyrics unit checks
         run: dotnet run --project windows/tests/MediaMath.Tests.csproj -c Release
       - name: Publish Windows desktop app
         shell: pwsh
         run: ./windows/build.ps1 -Runtime '${{ matrix.runtime }}'
+      - name: Package complete application folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path 'windows/publish/${{ matrix.runtime }}/*' -DestinationPath 'dist/Widget-${{ matrix.runtime }}.zip'
       - uses: actions/upload-artifact@v4
         with:
-          name: Widget-4.0.0-alpha.2-${{ matrix.runtime }}
-          path: windows/publish/${{ matrix.runtime }}/
+          name: Widget-${{ matrix.runtime }}
+          path: dist/Widget-${{ matrix.runtime }}.zip
           if-no-files-found: error

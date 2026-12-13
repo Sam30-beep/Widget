@@ -118,21 +118,7 @@ func disk() -> String {
 func readLyrics(_ url: URL) -> [LyricLine] {
     guard let data = try? Data(contentsOf: url), data.count < 1_000_000,
           let source = String(data: data, encoding: .utf8) else { return [] }
-    let pattern = try! NSRegularExpression(pattern: #"\[(\d{1,3}):(\d{2}(?:[.:]\d{1,3})?)\]"#)
-    var lines: [LyricLine] = []
-    var offset = 0.0
-    for line in source.components(separatedBy: .newlines) {
-        if line.hasPrefix("[offset:"), let n = Double(line.dropFirst(8).dropLast()) { offset = n / 1000; continue }
-        let ns = line as NSString
-        let matches = pattern.matches(in: line, range: NSRange(location: 0,length:ns.length))
-        guard let last = matches.last else { continue }
-        let text = ns.substring(from: NSMaxRange(last.range)).trimmingCharacters(in:.whitespaces)
-        for match in matches {
-            guard let minute = Double(ns.substring(with:match.range(at:1))), let second = Double(ns.substring(with:match.range(at:2)).replacingOccurrences(of:":",with:".")) else { continue }
-            lines.append(LyricLine(time: minute*60+second,text:text))
-        }
-    }
-    return lines.map { LyricLine(time:$0.time+offset,text:$0.text) }.sorted { $0.time < $1.time }
+    return UniversalLyrics.parse(source)
 }
 func widgetFont(_ w:Widget, size:CGFloat) -> NSFont {
     let traits: NSFontTraitMask = w.italic == true ? .italicFontMask : []
@@ -1073,7 +1059,11 @@ final class Studio: NSObject, NSApplicationDelegate {
     var lyricsKey = ""
     var lyricsLookupTime = Date.distantPast
     var lyricsBusy = false
-    var appleLyricsStatus = "Play a song in Apple Music"
+    var onlineLyricsMenu: NSMenuItem?
+    var onlineLyricsAttempts: [String:Date] = [:]
+    var onlineLyricsEnabled: Bool { UserDefaults.standard.bool(forKey:"onlineLyricsOptIn") }
+    var onlineLyricsGeneration = 0
+    var appleLyricsStatus = "Play a song"
     let lyricsQueue = DispatchQueue(label:"local.sam.widgetstudio.lyrics",qos:.utility)
     let lyricsProvider = AppleMusicCacheLyricsProvider()
     var weather: [String:String] = [:]
@@ -1114,6 +1104,8 @@ final class Studio: NSObject, NSApplicationDelegate {
         loginItem = item("Launch at Login",#selector(toggleLogin),on:settings)
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         _ = item("Preview Lock Screen",#selector(previewLock),on:settings)
+        onlineLyricsMenu = item("Online lyrics (LRCLIB)",#selector(toggleOnlineLyrics),on:settings)
+        onlineLyricsMenu?.state = onlineLyricsEnabled ? .on : .off
         settings.addItem(.separator())
         _ = item("Previous Track",#selector(previous),on:settings)
         _ = item("Play / Pause",#selector(playPause),on:settings)
@@ -1207,7 +1199,7 @@ final class Studio: NSObject, NSApplicationDelegate {
             if !musicHasTrack {
                 let held = lastLyricByWidget[v.widget.id] ?? lastLyricText
                 // A static line has no word-timing animation; it remains until a fresh song sample arrives.
-                v.setAppleLyrics(.empty,position:0,status:held.isEmpty ? "Play a song in Apple Music" : held)
+                v.setAppleLyrics(.empty,position:0,status:held.isEmpty ? "Play a song" : held)
                 v.needsDisplay = true; return
             }
             let path = (v.widget.text ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
@@ -1447,7 +1439,7 @@ final class Studio: NSObject, NSApplicationDelegate {
         let last = lastMusicSuccess.map { DateFormatter.localizedString(from:$0,dateStyle:.none,timeStyle:.medium) } ?? "No successful sample this session"
         let music = remoteActive ? (musicPlaying ? "\(remoteSourceName) — Playing" : "\(remoteSourceName) — Paused") : (musicRunning() ? (musicHasTrack ? (musicPlaying ? "Playing" : "Paused / inactive") : "Open, no current sample") : "Closed — cached lyric retained")
         let skin = [false,true].map { skinStore.status($0) }.joined(separator:"\n")
-        let details = ["Version: 4.0.0 (Alpha 1) • PID \(ProcessInfo.processInfo.processIdentifier)", "Desktop: \(desktop.count) windows; \(hidden ? "hidden" : "enabled")", "Lock: \(enabled ? "enabled" : "disabled") — \(lockStatus)", "Music: \(music)", "System media: \(remoteError)", "Last successful sample: \(last)", "Last query: \(lastMusicError)", "Lyrics: \(appleLyricsStatus)", "Launch at login: \(state)", skin, "Native permissions are managed in System Settings.", "Lock-window requests do not prove visual rendering."].joined(separator:"\n")
+        let details = ["Version: 4.0.0 (RC 2) • PID \(ProcessInfo.processInfo.processIdentifier)", "Desktop: \(desktop.count) windows; \(hidden ? "hidden" : "enabled")", "Lock: \(enabled ? "enabled" : "disabled") — \(lockStatus)", "Music: \(music)", "System media: \(remoteError)", "Last successful sample: \(last)", "Last query: \(lastMusicError)", "Lyrics: \(appleLyricsStatus)", "Launch at login: \(state)", skin, "Native permissions are managed in System Settings.", "Lock-window requests do not prove visual rendering."].joined(separator:"\n")
         alert("Widget — System Health",details)
     }
     @objc func refreshEngine() {
@@ -1814,32 +1806,70 @@ final class Studio: NSObject, NSApplicationDelegate {
             }
         }
     }
-    // Scan off the main thread, at most once per track per 15 seconds on a miss.
+    @objc func toggleOnlineLyrics() {
+        if !onlineLyricsEnabled {
+            let dialog = NSAlert(); dialog.messageText = "Enable online lyrics?"
+            dialog.informativeText = "Widget sends the current song title, artist, album and duration to LRCLIB (lrclib.net) when local lyrics are missing. No music-service credentials are sent. Full results stay in memory; the existing last displayed line may be saved locally. You can turn this off anytime."
+            dialog.addButton(withTitle:"Enable"); dialog.addButton(withTitle:"Cancel")
+            guard dialog.runModal() == .alertFirstButtonReturn else { return }
+        }
+        UserDefaults.standard.set(!onlineLyricsEnabled,forKey:"onlineLyricsOptIn")
+        onlineLyricsGeneration += 1; onlineLyricsAttempts.removeAll()
+        onlineLyricsMenu?.state = onlineLyricsEnabled ? .on : .off
+        if !onlineLyricsEnabled {
+            lyricDocuments = lyricDocuments.filter { $0.value.source != "LRCLIB" }
+            if appleLyrics.source == "LRCLIB" { appleLyrics = .empty }
+        }
+        lyricsLookupTime = .distantPast; acceptLyricsTrack(currentLyricsTrack); redrawPlayback()
+    }
+    // Native cache takes priority; online fallback is opt-in and bounded.
     func acceptLyricsTrack(_ track: TrackInfo?) {
         currentLyricsTrack = track
         let key = track.map { $0.identityKey + "|" + $0.album.lowercased() } ?? ""
         if key != lyricsKey {
             lyricsKey = key; appleLyrics = lyricDocuments[key] ?? .empty; lyricsLookupTime = .distantPast
-            appleLyricsStatus = key.isEmpty ? "Play a song in Apple Music" : (appleLyrics.lines.isEmpty ? "Looking for lyrics…" : "Apple Music lyrics")
+            appleLyricsStatus = key.isEmpty ? "Play a song" : (appleLyrics.lines.isEmpty ? "Looking for lyrics…" : appleLyrics.source)
         }
         guard let track = track, !lyricsBusy, appleLyrics.lines.isEmpty,
               Date().timeIntervalSince(lyricsLookupTime) >= 15 else { return }
         lyricsBusy = true; lyricsLookupTime = Date()
         let provider = lyricsProvider
         lyricsQueue.async { [weak self] in
-            let document = provider.lyrics(for:track)
+            var document = provider.lyrics(for:track)
+            if document.lines.isEmpty {
+                let filename = (track.artist + " - " + track.title).replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:":",with:"_") + ".lrc"
+                let lines = readLyrics(configFolder.appendingPathComponent("Lyrics",isDirectory:true).appendingPathComponent(filename))
+                if !lines.isEmpty { document = LyricsDocument(lines:lines,plainText:nil,source:"Local LRC",isSynced:true,wordTiming:.none) }
+            }
+            let resolved = document
             DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }; self.lyricsBusy = false
-                guard self.lyricsKey == key else { self.acceptLyricsTrack(self.currentLyricsTrack); return }
-                self.appleLyrics = document
-                if !document.lines.isEmpty {
-                    if self.lyricDocuments.count >= 12, let oldest = self.lyricDocuments.keys.first { self.lyricDocuments.removeValue(forKey:oldest) }
-                    self.lyricDocuments[key] = document
+                guard let self = self else { return }
+                guard self.lyricsKey == key else { self.finishLyrics(.empty,key:key); return }
+                guard resolved.lines.isEmpty, self.onlineLyricsEnabled, UniversalLyrics.eligible(track),
+                      Date().timeIntervalSince(self.onlineLyricsAttempts[key] ?? .distantPast) >= 120 else { self.finishLyrics(resolved,key:key); return }
+                if self.onlineLyricsAttempts.count >= 100 { self.onlineLyricsAttempts = self.onlineLyricsAttempts.filter { Date().timeIntervalSince($0.value) < 120 }; if self.onlineLyricsAttempts.count >= 100 { self.finishLyrics(resolved,key:key); return } }
+                self.onlineLyricsAttempts[key] = Date()
+                let generation = self.onlineLyricsGeneration
+                Task { [weak self] in
+                    let online = await UniversalLyrics.fetch(track)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self = self else { return }
+                        self.finishLyrics(self.onlineLyricsEnabled && self.onlineLyricsGeneration == generation ? online : .empty,key:key)
+                    }
                 }
-                self.appleLyricsStatus = document.lines.isEmpty ? (self.remoteActive ? "No matching local lyrics for this media track" : "Open Lyrics in Apple Music to load this song") : "Apple Music lyrics"
-                self.redrawPlayback()
             }
         }
+    }
+    func finishLyrics(_ document:LyricsDocument,key:String) {
+        lyricsBusy = false
+        guard lyricsKey == key else { acceptLyricsTrack(currentLyricsTrack); return }
+        appleLyrics = document
+        if !document.lines.isEmpty {
+            if lyricDocuments.count >= 12, let oldest = lyricDocuments.keys.first { lyricDocuments.removeValue(forKey:oldest) }
+            lyricDocuments[key] = document
+        }
+        appleLyricsStatus = document.lines.isEmpty ? (onlineLyricsEnabled ? "No matching timed lyrics yet" : (remoteActive ? "No local lyrics — enable online lyrics or import LRC" : "Open Lyrics in Apple Music to load this song")) : document.source
+        redrawPlayback()
     }
     func command(_ action:String) {
         guard !sleeping,!lockEvent,sessionLocked() != true,!commandPending else { return }
