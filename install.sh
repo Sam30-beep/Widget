@@ -28,8 +28,8 @@ cat > "$A/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>Widget.icns</string>
 <key>CFBundleExecutable</key><string>SAMWidgetStudioV2</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>35</string>
-<key>CFBundleShortVersionString</key><string>3.1.1</string>
+<key>CFBundleVersion</key><string>36</string>
+<key>CFBundleShortVersionString</key><string>3.2.0</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>

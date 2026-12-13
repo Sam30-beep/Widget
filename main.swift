@@ -1446,7 +1446,7 @@ final class Studio: NSObject, NSApplicationDelegate {
         let last = lastMusicSuccess.map { DateFormatter.localizedString(from:$0,dateStyle:.none,timeStyle:.medium) } ?? "No successful sample this session"
         let music = remoteActive ? (musicPlaying ? "AirPlay / system Now Playing — Playing" : "AirPlay / system Now Playing — Paused") : (musicRunning() ? (musicHasTrack ? (musicPlaying ? "Playing" : "Paused / inactive") : "Open, no current sample") : "Closed — cached lyric retained")
         let skin = [false,true].map { skinStore.status($0) }.joined(separator:"\n")
-        let details = ["Version: 3.1.1 (Stable) • PID \(ProcessInfo.processInfo.processIdentifier)", "Desktop: \(desktop.count) windows; \(hidden ? "hidden" : "enabled")", "Lock: \(enabled ? "enabled" : "disabled") — \(lockStatus)", "Music: \(music)", "AirPlay: \(remoteError)", "Last successful sample: \(last)", "Last query: \(lastMusicError)", "Lyrics: \(appleLyricsStatus)", "Launch at login: \(state)", skin, "Native permissions are managed in System Settings.", "Lock-window requests do not prove visual rendering."].joined(separator:"\n")
+        let details = ["Version: 3.2.0 (Development) • PID \(ProcessInfo.processInfo.processIdentifier)", "Desktop: \(desktop.count) windows; \(hidden ? "hidden" : "enabled")", "Lock: \(enabled ? "enabled" : "disabled") — \(lockStatus)", "Music: \(music)", "AirPlay: \(remoteError)", "Last successful sample: \(last)", "Last query: \(lastMusicError)", "Lyrics: \(appleLyricsStatus)", "Launch at login: \(state)", skin, "Native permissions are managed in System Settings.", "Lock-window requests do not prove visual rendering."].joined(separator:"\n")
         alert("Widget — System Health",details)
     }
     @objc func refreshEngine() {
@@ -1510,19 +1510,28 @@ final class Studio: NSObject, NSApplicationDelegate {
     func hideLock() { clear(overlays); overlays.removeAll(); bridge?.conceal() }
     @objc func unlocked(_ n:Notification) { lockEvent = false; lockGeneration += 1; hideLock(); refreshMusic(); if !hidden && sessionLocked() != true { desktop.forEach { $0.orderFrontRegardless() } } }
     func tick() {
-        guard !sleeping else { return }
+        // The display-wake handler refreshes music and visible widgets immediately.
+        guard !sleeping, !screenAsleep else { return }
         ticks = (ticks + 1) % 240
-        if !screenAsleep {
-            for w in allWindows + previewWindows where w.isVisible {
-                guard let v = w.contentView as? WidgetView else { continue }
-                let live = musicPlaying && (v.widget.kind == "lyrics" || v.widget.kind == "music")
-                if ticks % 4 == 0 || live { updateView(v) }
+        for w in allWindows + previewWindows where w.isVisible {
+            guard let v = w.contentView as? WidgetView else { continue }
+            let kind = v.widget.kind.lowercased()
+            switch kind {
+            case "music", "lyrics":
+                if ticks % 4 == 0 || musicPlaying { updateView(v) }
+            case "clock", "date", "calendar", "weather":
+                if ticks % 4 == 0 { updateView(v) }
+            case "battery", "storage":
+                if ticks % 20 == 0 { updateView(v) }
+            default:
+                // Text/photos are rendered on creation and explicit edits, not by polling.
+                break
             }
         }
-        // Notifications still trigger immediate refresh. Idle/paused fallback is slower.
+        // Preserve active and paused polling intervals for responsive source switching.
         let interval: TimeInterval = musicPlaying ? 1 : (RemoteMusicCLI.path != nil ? 2 : 4)
         if Date().timeIntervalSince(lastPoll) >= interval { lastPoll = Date(); refreshMusic() }
-        if ticks == 0 && !lockEvent && !screenAsleep { refreshWeather() }
+        if ticks == 0 && !lockEvent { refreshWeather() }
     }
     static func runScript(_ source:String) -> String? {
         let p = Process(); p.executableURL = URL(fileURLWithPath:"/usr/bin/osascript"); p.arguments = ["-e",source]; let output = Pipe(); p.standardOutput = output; p.standardError = FileHandle.nullDevice
@@ -1543,21 +1552,30 @@ final class Studio: NSObject, NSApplicationDelegate {
         }
     }
     func refreshMusic(urgent:Bool = false) {
-        guard !sleeping else { return }
+        guard !sleeping, !screenAsleep else { return }
         guard RemoteMusicCLI.path != nil else { if remoteActive { remoteActive = false; musicIdle(open:musicRunning()) }; refreshLocalMusic(urgent:urgent); return }
         let widgets = skinStore.cached(false) + skinStore.cached(true)
         guard widgets.contains(where:{$0.kind == "music" || $0.kind == "lyrics"}) else { return }
         guard !commandPending, !remoteBusy, !busy else { if urgent { musicRefreshQueued = true }; return }
         remoteBusy = true
         let generation = commandGeneration
+        let eventGeneration = musicEventGeneration
         let wantsLyrics = widgets.contains(where:{$0.kind == "lyrics" && ($0.text ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty})
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let result = RemoteMusicCLI.read()
             let sampledAt = ProcessInfo.processInfo.systemUptime
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.remoteBusy = false
-                guard !self.sleeping, generation == self.commandGeneration, !self.commandPending else { return }
+                let queued = self.musicRefreshQueued
                 self.musicRefreshQueued = false
+                defer {
+                    if queued && !self.sleeping && !self.screenAsleep && !self.commandPending {
+                        if self.busy { self.musicRefreshQueued = true }
+                        else { self.refreshMusic(urgent:true) }
+                    }
+                }
+                guard !self.sleeping, !self.screenAsleep, generation == self.commandGeneration,
+                      eventGeneration == self.musicEventGeneration, !self.commandPending else { return }
                 switch result {
                 case .sample(let sample):
                     self.remoteError = "Control Centre music session"
@@ -1677,7 +1695,7 @@ final class Studio: NSObject, NSApplicationDelegate {
                 defer {
                     if self.musicRefreshQueued { self.musicRefreshQueued = false; self.refreshMusic(urgent:true) }
                 }
-                guard !self.sleeping, generation == self.commandGeneration, eventGeneration == self.musicEventGeneration else { return }
+                guard !self.sleeping, !self.screenAsleep, generation == self.commandGeneration, eventGeneration == self.musicEventGeneration else { return }
                 func useRemoteFallback() -> Bool {
                     guard let sample = pausedRemote else { return false }
                     self.applyRemote(sample,sampledAt:remoteSampledAt,wantsLyrics:wantsLyrics)
