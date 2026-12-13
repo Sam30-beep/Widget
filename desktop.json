@@ -1,0 +1,82 @@
+[
+  {
+    "id": "clock",
+    "kind": "clock",
+    "x": 40,
+    "y": 45,
+    "width": 370,
+    "height": 124,
+    "font": "Georgia",
+    "size": 84,
+    "foreground": "#F1DED0",
+    "background": "#211512",
+    "opacity": 0.0,
+    "format": "HH:mm"
+  },
+  {
+    "id": "date",
+    "kind": "date",
+    "x": 40,
+    "y": 169,
+    "width": 370,
+    "height": 50,
+    "font": "Helvetica Neue",
+    "size": 21,
+    "foreground": "#D9B8A5",
+    "opacity": 0.0,
+    "format": "EEEE, d MMMM"
+  },
+  {
+    "id": "music",
+    "kind": "music",
+    "x": 40,
+    "y": 250,
+    "width": 370,
+    "height": 128,
+    "font": "Helvetica Neue",
+    "size": 21,
+    "foreground": "#F1DED0",
+    "background": "#211512",
+    "opacity": 0.35,
+    "radius": 20
+  },
+  {
+    "id": "battery",
+    "kind": "battery",
+    "x": 40,
+    "y": 392,
+    "width": 179,
+    "height": 80,
+    "font": "Helvetica Neue",
+    "size": 28,
+    "foreground": "#F1DED0",
+    "background": "#352620",
+    "opacity": 0.35
+  },
+  {
+    "id": "storage",
+    "kind": "storage",
+    "x": 231,
+    "y": 392,
+    "width": 179,
+    "height": 80,
+    "font": "Helvetica Neue",
+    "size": 20,
+    "foreground": "#F1DED0",
+    "background": "#352620",
+    "opacity": 0.35
+  },
+  {
+    "id": "quote",
+    "kind": "text",
+    "x": 40,
+    "y": 484,
+    "width": 370,
+    "height": 65,
+    "font": "Georgia",
+    "size": 17,
+    "foreground": "#D9B8A5",
+    "opacity": 0.0,
+    "text": "Dream as if you'll live forever."
+  }
+]

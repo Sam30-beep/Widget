@@ -1,0 +1,16 @@
+[
+  {
+    "id": "lock-battery",
+    "kind": "battery",
+    "x": 30,
+    "y": 300,
+    "width": 245,
+    "height": 100,
+    "font": "Helvetica Neue",
+    "size": 26,
+    "foreground": "#F1DED0",
+    "background": "#211512",
+    "opacity": 0.28,
+    "radius": 20
+  }
+]
